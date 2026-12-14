@@ -47,13 +47,22 @@ def hourly(con, name):
 
 
 def variable_sum(con, name):
-    r = con.execute(
-        "SELECT SUM(rd.Value) FROM ReportData rd "
+    """Sum one series per equipment key over RunPeriodWeather (type 3)."""
+    rows = con.execute(
+        "SELECT d.KeyValue, SUM(rd.Value) FROM ReportData rd "
         "JOIN ReportDataDictionary d ON d.ReportDataDictionaryIndex = rd.ReportDataDictionaryIndex "
         "JOIN Time t ON t.TimeIndex = rd.TimeIndex "
-        "WHERE d.Name = ? AND (t.WarmupFlag = 0 OR t.WarmupFlag IS NULL) "
-        "GROUP BY d.ReportDataDictionaryIndex", (name,)).fetchone()
-    return r[0] if r else None
+        "JOIN EnvironmentPeriods e ON e.EnvironmentPeriodIndex = t.EnvironmentPeriodIndex "
+        "WHERE d.Name = ? AND e.EnvironmentType = 3 AND COALESCE(t.WarmupFlag, 0) = 0 "
+        "AND rd.Value IS NOT NULL "
+        "GROUP BY d.ReportDataDictionaryIndex "
+        "ORDER BY COALESCE(d.ScheduleName, '') <> '', d.ReportingFrequency <> 'Hourly', "
+        "d.ReportDataDictionaryIndex", (name,))
+    # Prefer unrestricted reports, then hourly. Never add overlapping series for a key.
+    totals = {}
+    for key, energy in rows:
+        totals.setdefault(key, energy)
+    return sum(totals.values()) if totals else None
 
 
 def metrics(sql):
